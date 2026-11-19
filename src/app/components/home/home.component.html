@@ -1,0 +1,95 @@
+@if (state.participant(); as p) {
+  <main>
+    <section class="hero">
+      <div class="hero-content">
+        <div class="eyebrow accent">CTaDI EXTRAORDINARY YOUTHS INITIATIVE</div>
+        <h1>SoftSkills<span class="dot">.</span></h1>
+        <h2 class="hero-sub">CTaDI SoftSkill Bootcamp</h2>
+        <p>An initiative of CTaDI Extraordinary Youths. Six weeks to learn, build, compete and become better programmers.</p>
+        <div class="pills">
+          <span class="pill">6 weeks of learning</span>
+          <span class="pill">10+ challenges</span>
+          <span class="pill">Hackathons</span>
+        </div>
+      </div>
+      <img class="hero-img" src="https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1400&auto=format&fit=crop" alt="Students learning and working on computers">
+    </section>
+
+    <section class="section card">
+      <div class="eyebrow">THE PROGRAMMING BOOT CAMP IS HERE!</div>
+      <h2>Build skills. Solve problems. Become better.</h2>
+      <p class="muted">Today, we officially introduced our upcoming Programming Boot Camp to Level 200 students, promising six weeks of intensive learning, hands-on practice and exciting hackathons.</p>
+      <p class="muted">Our goal is to take participants beyond basic coding and equip them with practical programming skills, a measurable level of mastery, and the confidence to tackle real-world challenges.</p>
+      <img class="wideimg" src="https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=1200&auto=format&fit=crop" alt="Young people collaborating on a project">
+    </section>
+
+    <section class="section">
+      <h2>Choose your programming track</h2>
+      <p class="muted">Explore the languages and build your problem-solving skills.</p>
+      <div class="grid">
+        @for (t of state.tracks; track t.value) {
+          <article class="feature" [class.selected]="state.selectedTrack() === t.value" (click)="state.chooseTrack(t.value)">
+            <span class="lang-badge">{{ t.badge }}</span>
+            <h3>{{ t.name }}</h3>
+            <p>{{ t.desc }}</p>
+            @if (state.selectedTrack() === t.value) { <span class="tag">Selected</span> }
+          </article>
+        }
+      </div>
+    </section>
+
+    <section class="section card">
+      <h2>More than just coding!</h2>
+      <img class="wideimg" src="https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=1200&auto=format&fit=crop" alt="Technology workshop and teamwork">
+      <div class="two">
+        <div class="metric"><strong>10</strong><span class="muted small">Programming challenges developed</span></div>
+        <div class="metric"><strong>6 weeks</strong><span class="muted small">Of intensive learning and practice</span></div>
+        <div class="metric"><strong>Prizes</strong><span class="muted small">Exciting rewards for participants</span></div>
+        <div class="metric"><strong>Hackathons</strong><span class="muted small">Build, collaborate and compete</span></div>
+      </div>
+      <p class="muted" style="margin:17px 0 0">With challenges across the languages, participants will think critically, solve problems and sharpen their coding abilities. This is an opportunity to grow, compete and become better programmers.</p>
+    </section>
+
+    <section class="section card" id="registrationPayment">
+      <div class="row-between">
+        <h2 style="margin:0">Complete your registration</h2>
+        <span class="status" [class.ok]="p.verified">{{ p.verified ? '✓ VERIFIED' : 'Not verified' }}</span>
+      </div>
+      <p class="muted small" style="margin-top:10px">Participant: <b>{{ p.fullName }}</b> · Track: <b>{{ p.registration?.track || state.selectedTrack() }}</b></p>
+
+      <div class="price">
+        <span class="muted small">FIXED REGISTRATION FEE</span><br>
+        <strong>{{ state.fee | number }}</strong> <b>FCFA</b>
+        <div class="muted small">The amount must be exact: no more, no less. Pay securely with MTN or Orange Mobile Money.</div>
+      </div>
+
+      @if (!p.verified) {
+        <button class="btn primary full" (click)="state.pay()" [disabled]="state.loading()">
+          {{ state.loading() ? 'Processing…' : 'Pay ' + (state.fee | number) + ' FCFA & register' }}
+        </button>
+        <p class="muted small" style="text-align:center;margin:10px 0 0">Secure mobile money payment — MTN & Orange Money supported.</p>
+      } @else {
+        <div class="verified-banner">✓ Registration completed. Your participant status is verified.</div>
+        <button class="btn primary full" style="margin-top:12px" (click)="state.openPhotoModal()">Create / download my flyer</button>
+      }
+    </section>
+
+    <section class="section card">
+      <h2>The journey is just getting started!</h2>
+      <p class="muted">Stay connected with CTaDI for bootcamp announcements, programming challenges and updates.</p>
+      <a class="btn primary" href="https://whatsapp.com/channel/" target="_blank" rel="noopener">Join WhatsApp channel ↗</a>
+    </section>
+
+    <footer class="footer">
+      <h3>CTaDI <span class="accent">SoftSkills</span></h3>
+      <p class="small">Empowering extraordinary youths through technology and digital skills.</p>
+      <div class="socials">
+        <a href="https://whatsapp.com/channel/" target="_blank" rel="noopener">WhatsApp Channel ↗</a>
+        <a href="https://facebook.com/" target="_blank" rel="noopener">Facebook ↗</a>
+        <a href="https://tiktok.com/" target="_blank" rel="noopener">TikTok ↗</a>
+        <a href="https://linkedin.com/" target="_blank" rel="noopener">LinkedIn ↗</a>
+      </div>
+      <p class="small" style="margin:18px 0 0">© CTaDI — Extraordinary Youths Initiative</p>
+    </footer>
+  </main>
+}

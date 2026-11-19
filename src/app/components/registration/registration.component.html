@@ -1,0 +1,26 @@
+<section class="card register">
+  <div class="eyebrow">WELCOME TO CTaDI</div>
+  <h1>Your journey starts here.</h1>
+  <p class="muted">Register to secure your place in the CTaDI SoftSkill Bootcamp.</p>
+  <form (ngSubmit)="state.submitRegistration()">
+    <label class="field">Full name
+      <input [(ngModel)]="state.fullName" name="name" placeholder="Enter your full name" autocomplete="name" required>
+    </label>
+    <label class="field">Username
+      <input [(ngModel)]="state.username" name="username" placeholder="Choose a username" autocomplete="username" required>
+    </label>
+    <label class="field">Email address
+      <input [(ngModel)]="state.email" name="email" type="email" placeholder="example@email.com" autocomplete="email" required>
+    </label>
+    <label class="field">Phone number
+      <input [(ngModel)]="state.phone" name="phone" type="tel" placeholder="+237 6XX XXX XXX" autocomplete="tel" required>
+    </label>
+    @if (state.error()) { <p class="error">{{ state.error() }}</p> }
+    <button class="btn primary full" type="submit" [disabled]="state.loading()">
+      {{ state.loading() ? 'Creating account…' : 'Continue to bootcamp →' }}
+    </button>
+  </form>
+  <p class="muted small" style="text-align:center;margin:15px 0 0">
+    Your details are used for bootcamp registration and your attendance flyer.
+  </p>
+</section>

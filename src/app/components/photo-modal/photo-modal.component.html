@@ -1,0 +1,19 @@
+@if (state.photoOpen()) {
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modalbox">
+      <h2>You're officially registered!</h2>
+      <p class="muted small">Upload a clear picture of yourself to create your personalized bootcamp attendance flyer.</p>
+      <label class="field">Your photograph
+        <input type="file" accept="image/*" (change)="state.onPhotoSelected($event)">
+      </label>
+      @if (state.photoPreview()) {
+        <img [src]="state.photoPreview()" alt="Photo preview" class="photo-preview">
+      }
+      @if (state.photoError()) { <p class="error">{{ state.photoError() }}</p> }
+      <button class="btn primary full" (click)="state.createFlyer()" [disabled]="state.photoUploading()">
+        {{ state.photoUploading() ? 'Uploading…' : 'Create my flyer' }}
+      </button>
+      <button class="btn secondary full" style="margin-top:9px" (click)="state.photoOpen.set(false)">Maybe later</button>
+    </div>
+  </div>
+}

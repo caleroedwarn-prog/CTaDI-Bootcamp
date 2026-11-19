@@ -1,0 +1,19 @@
+.flyer-section { padding-bottom: 35px; }
+.flyer {
+  background: linear-gradient(160deg, #0d0d0d, #241203 60%, #3a1c00);
+  border-radius: 18px; padding: clamp(22px, 4vw, 36px);
+  text-align: center; color: #fff; border: 1px solid #3a2a1a;
+}
+.flyer-title { font-size: clamp(44px, 8vw, 72px); font-weight: 900; letter-spacing: -2px; }
+.flyer-sub { font-size: 14px; font-weight: 800; letter-spacing: 3px; color: var(--orange-light); }
+.portrait {
+  width: 150px; height: 150px; border-radius: 50%; object-fit: cover;
+  margin: 18px auto; display: block; border: 4px solid var(--orange);
+}
+.flyer-name { font-size: clamp(26px, 5vw, 42px); font-weight: 900; text-transform: uppercase; }
+.attending { color: var(--orange); margin: 20px 0 5px; font-size: clamp(24px, 4vw, 34px); }
+.flyer-meta { color: #ffd9b8; font-size: 13px; margin: 15px 0; }
+.verified-tag {
+  display: inline-block; background: var(--orange); color: #fff;
+  font-weight: 800; font-size: 12px; padding: 8px 14px; border-radius: 30px;
+}

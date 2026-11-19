@@ -1,0 +1,1 @@
+{"reference":"CTADI-AC45FB43E178","amount":3100,"currency":"XAF","status":"PENDING","checkoutUrl":null,"instructions":"DEV MODE: approve the payment via POST /api/payments/dev-confirm with the reference."}

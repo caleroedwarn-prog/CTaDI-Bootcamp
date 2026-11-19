@@ -1,0 +1,24 @@
+@if (state.paymentOpen()) {
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modalbox">
+      <h2>Complete your payment</h2>
+      <p class="muted small">Amount: <b>{{ state.fee | number }} FCFA</b> — exact amount required.</p>
+      <p class="muted small">{{ state.paymentInstructions() }}</p>
+      @if (state.paymentRef()) {
+        <p class="muted small">Reference: <code>{{ state.paymentRef() }}</code></p>
+      }
+      @if (state.paymentCheckoutUrl()) {
+        <a class="btn primary full" [href]="state.paymentCheckoutUrl()" target="_blank" rel="noopener">Open secure checkout ↗</a>
+      }
+      <p class="muted small" style="text-align:center;margin-top:8px">
+        @if (state.paymentPolling()) { Waiting for mobile money confirmation… }
+      </p>
+      <button class="btn secondary full" style="margin-top:9px" (click)="state.checkPaymentNow()">I've completed payment — check status</button>
+      @if (state.isMockProvider()) {
+        <button class="btn secondary full" style="margin-top:9px" (click)="state.devConfirmPayment()">Dev: simulate payment success</button>
+      }
+      @if (state.paymentError()) { <p class="error">{{ state.paymentError() }}</p> }
+      <button class="btn ghost full" style="margin-top:9px" (click)="state.closePayment()">Close</button>
+    </div>
+  </div>
+}

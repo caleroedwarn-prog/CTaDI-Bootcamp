@@ -1,0 +1,21 @@
+@if (state.flyerVisible()) {
+  <section class="wrap flyer-section" id="flyerSection">
+    <div class="card">
+      <h2>Your attendance flyer</h2>
+      <div class="flyer">
+        <div class="eyebrow accent">CTaDI • EXTRAORDINARY YOUTHS INITIATIVE</div>
+        <div class="flyer-title">SoftSkills</div>
+        <div class="flyer-sub">CTaDI SOFTSKILL BOOTCAMP</div>
+        <img [src]="state.flyerPhotoUrl()" class="portrait" alt="Participant portrait">
+        <div class="flyer-sub">PARTICIPANT</div>
+        <div class="flyer-name">{{ state.participant()?.fullName }}</div>
+        <h2 class="attending">I'LL BE ATTENDING!</h2>
+        <div>CTaDI SoftSkill Bootcamp</div>
+        <p class="flyer-meta">6 WEEKS • 100+ CHALLENGES • HACKATHONS</p>
+        <span class="verified-tag">✓ REGISTRATION VERIFIED</span>
+      </div>
+      <button class="btn primary full" style="margin-top:15px" (click)="state.downloadFlyer()">↓ Download my flyer</button>
+      <a class="btn secondary full" style="display:block;text-align:center;text-decoration:none;margin-top:9px" href="https://whatsapp.com/channel/" target="_blank" rel="noopener">Join WhatsApp channel for updates ↗</a>
+    </div>
+  </section>
+}

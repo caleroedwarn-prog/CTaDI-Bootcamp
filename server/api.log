@@ -1,0 +1,2 @@
+Database not ready — run `npm run migrate` in server/ after configuring DATABASE_URL.
+CTaDI API listening on http://localhost:4000

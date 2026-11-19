@@ -1,0 +1,5 @@
+.photo-preview {
+  width: 110px; height: 110px; object-fit: cover;
+  border-radius: 14px; margin: 0 auto 14px; display: block;
+  border: 3px solid var(--orange);
+}
