@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS payments (
   provider       TEXT NOT NULL,
   reference      TEXT NOT NULL UNIQUE,
   amount         INTEGER NOT NULL CHECK (amount = 3100),
-  currency       TEXT NOT NULL DEFAULT 'XAF',
+  currency       TEXT NOT NULL DEFAULT 'XAF', 
   phone_number   TEXT,
   status         TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUCCESS', 'FAILED')),
-  provider_tx_id TEXT,
+  provider_tx_id TEXT, 
   checkout_url   TEXT,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   confirmed_at   TIMESTAMPTZ

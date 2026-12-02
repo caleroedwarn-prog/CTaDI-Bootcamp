@@ -24,7 +24,7 @@ const FLYER_BUCKET = process.env.SUPABASE_BUCKET || 'flyers';
 const app = express();
 app.disable('x-powered-by');
 app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:4200').split(',') }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => {req.rawBody = buf;}}));
 app.use(express.urlencoded({ extended: true }));
 if (!supabase) app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
@@ -303,7 +303,7 @@ app.post('/api/payments/webhook/:provider', async (req, res) => {
     if (req.params.provider !== PROVIDER_NAME) return;
     const externalId = provider.verifyCallback(req);
     if (!externalId) return;
-    const { rows } = await query('SELECT id FROM payments WHERE provider_tx_id = $1', [externalId]);
+    const { rows } = await query('SELECT id FROM payments WHERE split_part(provider_tx_id, ":", 1) = $1', [externalId]);
     if (rows[0]) await settlePayment(rows[0].id);
   } catch (err) {
     console.error('webhook error', err);

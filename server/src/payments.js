@@ -1,3 +1,5 @@
+import crypto from 'node:crypto' ;
+
 // Payment provider abstraction.
 // Implementations must:
 //  - initiate({ reference, amount, currency, description, callbackUrl, returnUrl, customer })
@@ -11,6 +13,8 @@ export class PaymentError extends Error {
     this.status = status;
   }
 }
+
+
 
 // ---------------------------------------------------------------------------
 // PayDunya — Cameroon aggregator supporting MTN Mobile Money and Orange Money.
@@ -207,6 +211,99 @@ function mapFapshiStatus(status) {
 }
 
 // ---------------------------------------------------------------------------
+// FlowPay — aggregator with hosted checkout (MTN MoMo / Orange Money).
+// The externalId we store is "<transactionId>:<sessionToken>" because
+// confirm() needs both.
+// ---------------------------------------------------------------------------
+export class FlowPayProvider {
+  constructor(env = process.env) {
+    this.baseUrl = (env.FLOWPAY_API_BASE_URL || '').replace(/\/$/, '');
+    this.publicKey = env.FLOWPAY_PUBLIC_KEY;
+    this.secretKey = env.FLOWPAY_SECRET_KEY;
+    this.webhookSecret = env.FLOWPAY_WEBHOOK_SECRET || null;
+    if (!this.baseUrl || !this.publicKey || !this.secretKey) {
+      throw new PaymentError('FlowPay credentials are not configured', 500);
+    }
+  }
+
+  headers(extra = {}) {
+    return {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'x-flowpay-public-key': this.publicKey,
+      'x-flowpay-secret-key': this.secretKey,
+      ...extra,
+    };
+  }
+
+  async initiate({ reference, amount, currency, description, customer }) {
+    const phone = FapshiProvider.normalizePhone(customer?.phone);
+    const body = {
+      externalReference: reference,
+      amount,
+      currency,
+      paymentMethod: FapshiProvider.detectMedium(phone) === 'orange money' ? 'ORANGE_MONEY' : 'MTN_MOMO',
+      customerName: customer?.name,
+      customerEmail: customer?.email,
+      metadata: { checkoutDescription: description },
+    };
+    if (phone.length === 9) body.customerPhone = phone;
+
+    const res = await fetch(`${this.baseUrl}/api/v1/payments/initialize`, {
+      method: 'POST',
+      headers: this.headers({ 'Idempotency-Key': `pay-${reference}` }),
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.id || !data.checkout?.url) {
+      throw new PaymentError(`FlowPay initialize failed: ${data.message || res.status}`, 502);
+    }
+    return {
+      externalId: `${data.id}:${data.checkout.sessionToken}`,
+      checkoutUrl: data.checkout.url,
+      instructions: 'Complete the payment on the FlowPay checkout with MTN or Orange Money.',
+    };
+  }
+
+  async confirm(externalId) {
+    const [id, token] = String(externalId).split(':');
+    if (!id || !token) return { status: 'FAILED', amount: null, raw: {} };
+
+    const url = `${this.baseUrl}/api/v1/checkout/session/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
+    const res = await fetch(url, { headers: this.headers() });
+    if (res.status === 404) return { status: 'FAILED', amount: null, raw: {} };
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new PaymentError(`FlowPay session check failed: ${res.status}`, 502);
+    return { status: mapFlowPayStatus(data.status), amount: Number(data.amount) || null, raw: data };
+  }
+
+  // Verifies the HMAC signature on the raw body, returns FlowPay's transaction id.
+  verifyCallback(req) {
+    if (!this.webhookSecret || !req.rawBody) return null;
+    const received = String(req.headers['x-flowpay-signature'] || '').trim().replace(/^sha256=/i, '');
+    const expected = crypto.createHmac('sha256', this.webhookSecret).update(req.rawBody).digest('hex');
+    const a = Buffer.from(expected, 'hex');
+    const b = Buffer.from(received, 'hex');
+    if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const id = req.body?.data?.transaction?.id;
+    return typeof id === 'string' && id.length > 0 ? id : null;
+  }
+}
+
+function mapFlowPayStatus(status) {
+  const s = String(status || '').toUpperCase();
+  if (s === 'SUCCEEDED') return 'SUCCESS';
+  if (s === 'FAILED' || s === 'CANCELLED' || s === 'EXPIRED') return 'FAILED';
+  return 'PENDING'; // PENDING, PROCESSING, REQUIRES_ACTION, UNDER_REVIEW
+}
+
+
+
+
+
+
+
+// ---------------------------------------------------------------------------
 // Mock provider — simulates a successful mobile-money payment for development.
 // Selected with PAYMENT_PROVIDER=mock. Never enable in production.
 // ---------------------------------------------------------------------------
@@ -247,6 +344,8 @@ export function createProvider() {
   const kind = (process.env.PAYMENT_PROVIDER || 'mock').toLowerCase();
   if (kind === 'paydunya') return new PayDunyaProvider();
   if (kind === 'fapshi') return new FapshiProvider();
+  if (kind === 'flowpay') return new FlowPayProvider();
   if (kind === 'mock') return new MockProvider();
   throw new PaymentError(`Unknown PAYMENT_PROVIDER: ${kind}`, 500);
 }
+
