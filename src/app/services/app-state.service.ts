@@ -1,5 +1,5 @@
-import { Injectable, inject, signal } from '@angular/core';
-import { ApiService, Participant } from './api.service';
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { ApiService, Participant, RegisterResponse, TOKEN_KEY } from './api.service';
 import { Step, Track, TrackOption } from '../models/participant.model';
 
 const FEE = 3100;
@@ -11,6 +11,7 @@ const FEE = 3100;
 @Injectable({ providedIn: 'root' })
 export class AppState {
   private api = inject(ApiService);
+  private destroyRef = inject(DestroyRef);
 
   readonly fee = FEE;
   readonly tracks: TrackOption[] = [
@@ -52,15 +53,20 @@ export class AppState {
   flyerPhotoUrl = signal('');
   flyerVisible = signal(false);
 
+  constructor() {
+    this.destroyRef.onDestroy(() => this.stopPolling());
+  }
+
   /** Called once by the root component on startup. */
   init() {
     this.api.config.subscribe({
-      next: (c) => {
-        this.isMockProvider.set(c.isMock);
-        this.providerName.set(c.provider);
+      next: (config) => {
+        this.isMockProvider.set(config.isMock);
+        this.providerName.set(config.provider);
       },
       error: () => {},
     });
+
     if (this.api.token) {
       this.api.me().subscribe({
         next: (res) => {
@@ -72,10 +78,23 @@ export class AppState {
           if (res.participant?.payment?.status === 'PENDING' && res.participant.payment.reference) {
             this.resumePayment(res.participant.payment.reference);
           }
+          this.loadExistingFlyer();
         },
-        error: () => localStorage.removeItem('ctadi_token'),
+        error: () => localStorage.removeItem(TOKEN_KEY),
       });
     }
+  }
+
+  private loadExistingFlyer() {
+    this.api.myFlyer().subscribe({
+      next: (res) => {
+        if (res.photoUrl) {
+          this.flyerPhotoUrl.set(ApiService.asset(res.photoUrl));
+          this.flyerVisible.set(true);
+        }
+      },
+      error: () => {},
+    });
   }
 
   // ---------------------------------------------------------- register ---
@@ -94,9 +113,12 @@ export class AppState {
         phone: this.phone.trim(),
       })
       .subscribe({
-        next: (res) => {
-          localStorage.setItem('ctadi_token', res.token);
+        next: (res: RegisterResponse) => {
+          localStorage.setItem(TOKEN_KEY, res.token);
           this.participant.set(res.participant);
+          if (res.participant?.registration?.track) {
+            this.selectedTrack.set(res.participant.registration.track);
+          }
           this.step.set('home');
           this.loading.set(false);
           window.scrollTo({ top: 0 });
@@ -316,9 +338,9 @@ export class AppState {
       c.fillText('PARTICIPANT', 540, 790);
       c.fillStyle = '#ffffff';
       c.font = 'bold 62px Arial';
-      let text = name.toUpperCase();
-      while (c.measureText(text).width > 900 && parseInt(c.font.match(/\d+/)?.[0] || '62') > 34) {
-        c.font = `bold ${parseInt(c.font.match(/\d+/)?.[0] || '62') - 2}px Arial`;
+      const text = name.toUpperCase();
+      while (c.measureText(text).width > 900 && parseInt(c.font.match(/\d+/)?.[0] || '62', 10) > 34) {
+        c.font = `bold ${parseInt(c.font.match(/\d+/)?.[0] || '62', 10) - 2}px Arial`;
       }
       c.fillText(text, 540, 885);
 
@@ -344,7 +366,7 @@ export class AppState {
 
   signOut() {
     this.stopPolling();
-    localStorage.removeItem('ctadi_token');
+    localStorage.removeItem(TOKEN_KEY);
     this.participant.set(null);
     this.step.set('register');
     this.flyerVisible.set(false);

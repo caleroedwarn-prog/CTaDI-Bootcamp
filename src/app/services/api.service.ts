@@ -2,6 +2,22 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { Track } from '../models/participant.model';
+
+export interface MeResponse {
+  participant: Participant;
+}
+
+export interface FlyerUploadResponse {
+  photoUrl: string;
+}
+
+export interface PaymentStatusResponse {
+  reference: string;
+  status: string;
+  amount: number;
+  currency: string;
+}
 
 export interface Participant {
   id: string;
@@ -11,7 +27,7 @@ export interface Participant {
   phone: string;
   registration: {
     id: string;
-    track: 'C/C++' | 'Python' | 'Python/C++';
+    track: Track;
     status: 'PENDING' | 'COMPLETED';
     completedAt: string | null;
   } | null;
@@ -33,7 +49,7 @@ export interface RegisterResponse {
   participant: Participant;
 }
 
-const API = environment.apiUrl;
+const api = environment.apiUrl;
 export const TOKEN_KEY = 'ctadi_token';
 
 @Injectable({ providedIn: 'root' })
@@ -49,19 +65,19 @@ export class ApiService {
   }
 
   get config() {
-    return this.http.get<{ provider: string; isMock: boolean }>(`${API}/config`);
+    return this.http.get<{ provider: string; isMock: boolean }>(`${api}/config`);
   }
 
-  register(body: { fullName: string; username: string; email: string; phone: string }) {
-    return this.http.post<RegisterResponse>(`${API}/auth/register`, body);
+  register(body: { fullName: string; username: string; email: string; phone: string }): Observable<RegisterResponse> {
+    return this.http.post<RegisterResponse>(`${api}/auth/register`, body);
   }
 
-  me() {
-    return this.http.get<{ participant: Participant }>(`${API}/me`, { headers: this.headers() });
+  me(): Observable<MeResponse> {
+    return this.http.get<MeResponse>(`${api}/me`, { headers: this.headers() });
   }
 
-  setTrack(track: string) {
-    return this.http.put<{ participant: Participant }>(`${API}/me/track`, { track }, { headers: this.headers() });
+  setTrack(track: Track): Observable<{ participant: Participant }> {
+    return this.http.put<{ participant: Participant }>(`${api}/me/track`, { track }, { headers: this.headers() });
   }
 
   initiatePayment() {
@@ -72,28 +88,27 @@ export class ApiService {
       status: string;
       checkoutUrl: string | null;
       instructions: string;
-    }>(`${API}/payments/initiate`, {}, { headers: this.headers() });
+    }>(`${api}/payments/initiate`, {}, { headers: this.headers() });
   }
 
-  paymentStatus(reference: string) {
-    return this.http.get<{ reference: string; status: string; amount: number; currency: string }>(
-      `${API}/payments/${reference}`,
-      { headers: this.headers() },
-    );
+  paymentStatus(reference: string): Observable<PaymentStatusResponse> {
+    return this.http.get<PaymentStatusResponse>(`${api}/payments/${reference}`, {
+      headers: this.headers(),
+    });
   }
 
   devConfirm() {
-    return this.http.post<{ status: string }>(`${API}/payments/dev-confirm`, {}, { headers: this.headers() });
+    return this.http.post<{ status: string }>(`${api}/payments/dev-confirm`, {}, { headers: this.headers() });
   }
 
-  uploadFlyerPhoto(file: File) {
+  uploadFlyerPhoto(file: File): Observable<FlyerUploadResponse> {
     const form = new FormData();
     form.append('photo', file);
-    return this.http.post<{ photoUrl: string }>(`${API}/flyers`, form, { headers: this.headers() });
+    return this.http.post<FlyerUploadResponse>(`${api}/flyers/upload`, form, { headers: this.headers() });
   }
 
   myFlyer() {
-    return this.http.get<{ photoUrl: string | null }>(`${API}/flyers/mine`, { headers: this.headers() });
+    return this.http.get<{ photoUrl: string | null }>(`${api}/flyers/mine`, { headers: this.headers() });
   }
 
   /** Turn a backend-relative /uploads/... path into an absolute URL. */

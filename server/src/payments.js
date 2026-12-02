@@ -1,10 +1,10 @@
-import crypto from 'node:crypto' ;
+import crypto from 'node:crypto';
 
 // Payment provider abstraction.
 // Implementations must:
 //  - initiate({ reference, amount, currency, description, callbackUrl, returnUrl, customer })
 //      -> { externalId, checkoutUrl?, instructions? }
-//  - confirm(externalId) -> 'SUCCESS' | 'PENDING' | 'FAILED'
+//  - confirm(externalId) -> { status: 'SUCCESS' | 'PENDING' | 'FAILED', amount: number | null, raw: any }
 //  - verifyCallback(req) -> externalId | null   (extract + authenticate the provider callback)
 
 export class PaymentError extends Error {
@@ -13,8 +13,6 @@ export class PaymentError extends Error {
     this.status = status;
   }
 }
-
-
 
 // ---------------------------------------------------------------------------
 // PayDunya — Cameroon aggregator supporting MTN Mobile Money and Orange Money.
@@ -44,7 +42,7 @@ export class PayDunyaProvider {
     return h;
   }
 
-  async initiate({ reference, amount, currency, description, callbackUrl, returnUrl, customer }) {
+  async initiate({ reference, amount, currency = 'XAF', description, callbackUrl, returnUrl }) {
     const body = {
       invoice: {
         total_amount: amount,
@@ -91,16 +89,13 @@ export class PayDunyaProvider {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new PaymentError(`PayDunya confirm failed: ${res.status}`, 502);
     const status = String(data?.invoice?.status || '').toLowerCase();
-    const amount = Number(data?.invoice?.total_amount);
+    const parsedAmount = Number(data?.invoice?.total_amount);
+    const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : null;
     return { status: mapPayDunyaStatus(status), amount, raw: data };
   }
 
-  // PayDunya IPN posts the invoice token; we always re-verify server-side.
   verifyCallback(req) {
-    const token =
-      req.body?.data?.token ||
-      req.body?.token ||
-      req.query?.token;
+    const token = req.body?.data?.token || req.body?.token || req.query?.token;
     return typeof token === 'string' && token.length > 0 ? token : null;
   }
 }
@@ -108,20 +103,18 @@ export class PayDunyaProvider {
 function mapPayDunyaStatus(status) {
   if (status === 'completed') return 'SUCCESS';
   if (status === 'pending') return 'PENDING';
-  return 'FAILED'; // failed, canceled, expired, ...
+  return 'FAILED';
 }
 
 // ---------------------------------------------------------------------------
 // Fapshi — Cameroon gateway, direct USSD push to MTN MoMo / Orange Money.
 // Docs: https://docs.fapshi.com
-// Sandbox: https://sandbox.fapshi.com · Live: https://live.fapshi.com
-// Auth: `apiuser` + `apikey` headers on every request.
 // ---------------------------------------------------------------------------
 export class FapshiProvider {
   constructor(env = process.env) {
     this.apiUser = env.FAPSHI_API_USER;
     this.apiKey = env.FAPSHI_API_KEY;
-    this.baseUrl = (env.FAPSHI_BASE_URL || 'https://sandbox.fapshi.com').replace(/\/$/, '');
+    this.baseUrl = (env.FAPSHI_BASE_URL || 'https://sandbox.fapshi.com').trim().replace(/\/+$/, '');
     this.webhookSecret = env.FAPSHI_WEBHOOK_SECRET || null;
     if (!this.apiUser || !this.apiKey) {
       throw new PaymentError('Fapshi credentials are not configured', 500);
@@ -132,25 +125,24 @@ export class FapshiProvider {
     return { apiuser: this.apiUser, apikey: this.apiKey, 'Content-Type': 'application/json' };
   }
 
-  /** Normalize to Fapshi's expected local format, e.g. 67XXXXXXX. */
   static normalizePhone(phone) {
     let digits = String(phone || '').replace(/\D/g, '');
     if (digits.startsWith('237')) digits = digits.slice(3);
     return digits;
   }
 
-  /** Best-effort operator detection from Cameroon prefixes. */
   static detectMedium(phone) {
     const d = FapshiProvider.normalizePhone(phone);
-    // MTN: 67x, 650-654, 680-684 · Orange: 69x, 655-659, 685-689
     if (/^(67|65[0-4]|68[0-4])/.test(d)) return 'mobile money';
     if (/^(69|65[5-9]|68[5-9])/.test(d)) return 'orange money';
-    return undefined; // let Fapshi auto-detect
+    return undefined;
   }
 
   async initiate({ reference, amount, description, customer }) {
-    const phone = FapshiProvider.normalizePhone(customer.phone);
-    if (phone.length < 8) throw new PaymentError('A valid phone number is required for mobile money payment', 400);
+    const phone = FapshiProvider.normalizePhone(customer?.phone);
+    if (phone.length < 8) {
+      throw new PaymentError('A valid phone number is required for mobile money payment', 400);
+    }
 
     const body = {
       amount,
@@ -186,15 +178,15 @@ export class FapshiProvider {
       headers: this.headers(),
     });
     if (res.status === 400 || res.status === 404) {
-      // Malformed or unknown transId — treat as failed, not retryable.
       return { status: 'FAILED', amount: null, raw: {} };
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new PaymentError(`Fapshi payment-status failed: ${res.status}`, 502);
-    return { status: mapFapshiStatus(data?.status), amount: Number(data?.amount ?? data?.totalAmount) || null, raw: data };
+    const parsedAmount = Number(data?.amount ?? data?.totalAmount);
+    const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : null;
+    return { status: mapFapshiStatus(data?.status), amount, raw: data };
   }
 
-  // Webhook payload = payment-status body; verify shared secret, extract transId.
   verifyCallback(req) {
     if (this.webhookSecret && req.headers['x-wh-secret'] !== this.webhookSecret) return null;
     const body = req.body || {};
@@ -207,7 +199,7 @@ function mapFapshiStatus(status) {
   const s = String(status || '').toUpperCase();
   if (s === 'SUCCESSFUL') return 'SUCCESS';
   if (s === 'FAILED' || s === 'EXPIRED') return 'FAILED';
-  return 'PENDING'; // CREATED, PENDING
+  return 'PENDING';
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +209,10 @@ function mapFapshiStatus(status) {
 // ---------------------------------------------------------------------------
 export class FlowPayProvider {
   constructor(env = process.env) {
-    this.baseUrl = (env.FLOWPAY_API_BASE_URL || '').replace(/\/$/, '');
+    this.baseUrl = (env.FLOWPAY_API_BASE_URL || '')
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/api\/v1$/i, '');
     this.publicKey = env.FLOWPAY_PUBLIC_KEY;
     this.secretKey = env.FLOWPAY_SECRET_KEY;
     this.webhookSecret = env.FLOWPAY_WEBHOOK_SECRET || null;
@@ -236,7 +231,7 @@ export class FlowPayProvider {
     };
   }
 
-  async initiate({ reference, amount, currency, description, customer }) {
+  async initiate({ reference, amount, currency = 'XAF', description, customer }) {
     const phone = FapshiProvider.normalizePhone(customer?.phone);
     const body = {
       externalReference: reference,
@@ -274,13 +269,16 @@ export class FlowPayProvider {
     if (res.status === 404) return { status: 'FAILED', amount: null, raw: {} };
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new PaymentError(`FlowPay session check failed: ${res.status}`, 502);
-    return { status: mapFlowPayStatus(data.status), amount: Number(data.amount) || null, raw: data };
+    const parsedAmount = Number(data.amount);
+    const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : null;
+    return { status: mapFlowPayStatus(data.status), amount, raw: data };
   }
 
-  // Verifies the HMAC signature on the raw body, returns FlowPay's transaction id.
   verifyCallback(req) {
     if (!this.webhookSecret || !req.rawBody) return null;
-    const received = String(req.headers['x-flowpay-signature'] || '').trim().replace(/^sha256=/i, '');
+    const received = String(req.headers['x-flowpay-signature'] || '')
+      .trim()
+      .replace(/^sha256=/i, '');
     const expected = crypto.createHmac('sha256', this.webhookSecret).update(req.rawBody).digest('hex');
     const a = Buffer.from(expected, 'hex');
     const b = Buffer.from(received, 'hex');
@@ -294,14 +292,8 @@ function mapFlowPayStatus(status) {
   const s = String(status || '').toUpperCase();
   if (s === 'SUCCEEDED') return 'SUCCESS';
   if (s === 'FAILED' || s === 'CANCELLED' || s === 'EXPIRED') return 'FAILED';
-  return 'PENDING'; // PENDING, PROCESSING, REQUIRES_ACTION, UNDER_REVIEW
+  return 'PENDING';
 }
-
-
-
-
-
-
 
 // ---------------------------------------------------------------------------
 // Mock provider — simulates a successful mobile-money payment for development.
@@ -309,12 +301,12 @@ function mapFlowPayStatus(status) {
 // ---------------------------------------------------------------------------
 export class MockProvider {
   constructor() {
-    this.pending = new Map(); // externalId -> {reference, amount}
+    this.pending = new Map();
   }
 
   async initiate({ reference, amount }) {
     const externalId = `mock_${reference}`;
-    this.pending.set(externalId, { reference, amount });
+    this.pending.set(externalId, { reference, amount, approved: false });
     return {
       externalId,
       checkoutUrl: null,
@@ -323,7 +315,6 @@ export class MockProvider {
   }
 
   async confirm(externalId) {
-    // Dev-only manual confirmation endpoint flips this.
     const entry = this.pending.get(externalId);
     if (!entry) return { status: 'FAILED', amount: null, raw: {} };
     if (entry.approved) return { status: 'SUCCESS', amount: entry.amount, raw: {} };
@@ -348,4 +339,3 @@ export function createProvider() {
   if (kind === 'mock') return new MockProvider();
   throw new PaymentError(`Unknown PAYMENT_PROVIDER: ${kind}`, 500);
 }
-

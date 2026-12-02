@@ -24,7 +24,14 @@ const FLYER_BUCKET = process.env.SUPABASE_BUCKET || 'flyers';
 const app = express();
 app.disable('x-powered-by');
 app.use(cors({ origin: (process.env.CORS_ORIGIN || 'http://localhost:4200').split(',') }));
-app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => {req.rawBody = buf;}}));
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 if (!supabase) app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
@@ -49,14 +56,17 @@ function auth(req, res, next) {
 
 async function loadContext(participantId) {
   const { rows } = await query(
-    `SELECT p.id, p.full_name, p.username, p.email, p.phone, r.id AS registration_id, r.track, r.status AS registration_status, r.completed_at, pay.id AS payment_id, pay.reference, pay.amount, pay.status AS payment_status, pay.provider_tx_id, pay.created_at AS payment_created_at, pay.confirmed_at
-          FROM participants p
-          LEFT JOIN registrations r ON r.participant_id = p.id
-          LEFT JOIN LATERAL (
-             SELECT * FROM payments WHERE registration_id = r.id
-             ORDER BY created_at DESC LIMIT 1
-           ) pay ON true
-          WHERE p.id = $1`,
+    `SELECT p.id, p.full_name, p.username, p.email, p.phone,
+            r.id AS registration_id, r.track, r.status AS registration_status, r.completed_at,
+            pay.id AS payment_id, pay.reference, pay.amount, pay.status AS payment_status,
+            pay.provider_tx_id, pay.created_at AS payment_created_at, pay.confirmed_at
+       FROM participants p
+       LEFT JOIN registrations r ON r.participant_id = p.id
+       LEFT JOIN LATERAL (
+         SELECT * FROM payments WHERE registration_id = r.id
+         ORDER BY created_at DESC LIMIT 1
+       ) pay ON true
+      WHERE p.id = $1`,
     [participantId],
   );
   return rows[0] || null;
@@ -124,11 +134,17 @@ app.post('/api/auth/register', async (req, res) => {
         [participantId],
       );
       await client.query('COMMIT');
-      res.status(201).json({ token: signToken(participantId), participant: publicContext(await loadContext(participantId)) });
+      res
+        .status(201)
+        .json({ token: signToken(participantId), participant: publicContext(await loadContext(participantId)) });
     } catch (err) {
       await client.query('ROLLBACK');
       if (err.code === '23505') {
-        const field = err.constraint?.includes('email') ? 'email' : err.constraint?.includes('username') ? 'username' : 'account';
+        const field = err.constraint?.includes('email')
+          ? 'email'
+          : err.constraint?.includes('username')
+            ? 'username'
+            : 'account';
         return res.status(409).json({ error: `An account with this ${field} already exists` });
       }
       throw err;
@@ -178,7 +194,6 @@ app.post('/api/payments/initiate', auth, async (req, res) => {
       return res.status(409).json({ error: 'Registration is already paid and completed' });
     }
 
-    // Reuse a still-pending payment instead of creating duplicates.
     let { rows } = await query(
       `SELECT * FROM payments WHERE registration_id = $1 AND status = 'PENDING'
         ORDER BY created_at DESC LIMIT 1`,
@@ -187,7 +202,6 @@ app.post('/api/payments/initiate', auth, async (req, res) => {
     let payment = rows[0];
 
     if (!payment) {
-      // Cancel stale pendings older than 30 minutes.
       await query(
         `UPDATE payments SET status = 'FAILED'
           WHERE registration_id = $1 AND status = 'PENDING' AND created_at < now() - interval '30 minutes'`,
@@ -202,9 +216,6 @@ app.post('/api/payments/initiate', auth, async (req, res) => {
       payment = ins.rows[0];
     }
 
-    // If a prompt was already sent for this pending payment, do NOT call the
-    // provider again — gateways like Fapshi have no idempotency and would send
-    // a duplicate USSD prompt to the customer's phone.
     if (payment.provider_tx_id) {
       return res.json({
         reference: payment.reference,
@@ -217,8 +228,11 @@ app.post('/api/payments/initiate', auth, async (req, res) => {
       });
     }
 
-    const callbackUrl = process.env.PAYDUNYA_CALLBACK_URL || `${req.protocol}://${req.get('host')}/api/payments/webhook/${PROVIDER_NAME}`;
-    const returnUrl = process.env.PAYDUNYA_RETURN_URL || process.env.CORS_ORIGIN?.split(',')[0] || 'http://localhost:4200';
+    const callbackUrl =
+      process.env.PAYDUNYA_CALLBACK_URL ||
+      `${req.protocol}://${req.get('host')}/api/payments/webhook/${PROVIDER_NAME}`;
+    const returnUrl =
+      process.env.PAYDUNYA_RETURN_URL || process.env.CORS_ORIGIN?.split(',')[0] || 'http://localhost:4200';
 
     const init = await provider.initiate({
       reference: payment.reference,
@@ -245,13 +259,13 @@ app.post('/api/payments/initiate', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('payment initiate error', err);
-    res.status(err instanceof PaymentError ? err.status : 500).json({ error: err.message || 'Payment initiation failed' });
+    res
+      .status(err instanceof PaymentError ? err.status : 500)
+      .json({ error: err.message || 'Payment initiation failed' });
   }
 });
 
 async function settlePayment(paymentId) {
-  // Fetch payment + registration, ask provider for status, and only mark
-  // SUCCESS when the provider confirms the exact amount.
   const { rows } = await query(
     `SELECT pay.*, r.participant_id, r.status AS registration_status
        FROM payments pay JOIN registrations r ON r.id = pay.registration_id
@@ -283,7 +297,6 @@ async function settlePayment(paymentId) {
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
-      // Unique index on successful payments guards against races.
       if (err.code !== '23505') throw err;
     } finally {
       client.release();
@@ -297,13 +310,15 @@ async function settlePayment(paymentId) {
 }
 
 app.post('/api/payments/webhook/:provider', async (req, res) => {
-  // Always acknowledge quickly; verification happens server-side.
   res.status(200).json({ received: true });
   try {
     if (req.params.provider !== PROVIDER_NAME) return;
     const externalId = provider.verifyCallback(req);
     if (!externalId) return;
-    const { rows } = await query('SELECT id FROM payments WHERE split_part(provider_tx_id, ":", 1) = $1', [externalId]);
+    const { rows } = await query(
+      `SELECT id FROM payments WHERE split_part(provider_tx_id, ':', 1) = $1`,
+      [externalId],
+    );
     if (rows[0]) await settlePayment(rows[0].id);
   } catch (err) {
     console.error('webhook error', err);
@@ -345,6 +360,7 @@ if (PROVIDER_NAME === 'mock') {
       );
       if (!rows[0]) return res.status(404).json({ error: 'No pending payment' });
       const { rows: p } = await query('SELECT provider_tx_id FROM payments WHERE id = $1', [rows[0].id]);
+      if (!p[0]?.provider_tx_id) return res.status(400).json({ error: 'Payment not initiated yet' });
       provider.approve(p[0].provider_tx_id);
       const settled = await settlePayment(rows[0].id);
       res.json({ status: settled.status });
@@ -356,8 +372,6 @@ if (PROVIDER_NAME === 'mock') {
 }
 
 // --------------------------------------------------------------- flyers ---
-// Supabase configured -> memory storage + upload to Storage bucket.
-// Otherwise -> local disk under server/uploads/ (dev fallback).
 const upload = multer({
   storage: supabase
     ? multer.memoryStorage()
@@ -374,7 +388,8 @@ const upload = multer({
   },
 });
 
-app.post('/api/flyers', auth, upload.single('photo'), async (req, res) => {
+// Matches ApiService.uploadFlyerPhoto() -> POST /api/flyers/upload
+app.post('/api/flyers/upload', auth, upload.single('photo'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'A photo image is required' });
     const ctx = await loadContext(req.participantId);
@@ -419,20 +434,20 @@ app.get('/api/config', (_req, res) => {
   res.json({ provider: PROVIDER_NAME, isMock: PROVIDER_NAME === 'mock' });
 });
 
-// JSON error handler (e.g. multer file-size/type errors)
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   if (err instanceof multer.MulterError) {
-    return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Photo must be under 5 MB' : 'Invalid upload' });
+    return res
+      .status(400)
+      .json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Photo must be under 5 MB' : 'Invalid upload' });
   }
   console.error('unhandled error', err);
   res.status(500).json({ error: 'Internal server error' });
 });
 
-// Boot-time schema check (non-fatal)
 try {
   await query('SELECT 1 FROM participants LIMIT 1');
-} catch (err) {
+} catch {
   console.warn('Database not ready — run `npm run migrate` in server/ after configuring DATABASE_URL.');
 }
 
