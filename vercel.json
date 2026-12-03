@@ -1,0 +1,30 @@
+
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frontend": {
+      "root": "./",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist/CTaDI/browser"
+    },
+    "backend": {
+      "root": "server",
+      "entrypoint": "src/index.js",
+      "framework": "express"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
+}

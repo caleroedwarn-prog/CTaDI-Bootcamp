@@ -504,5 +504,17 @@ try {
   console.warn('Database not ready — run `npm run migrate` in server/ after configuring DATABASE_URL.');
 }
 
-const port = Number(process.env.PORT || 4000);
-app.listen(port, () => console.log(`CTaDI API listening on http://localhost:${port}`));
+/*const port = Number(process.env.PORT || 4000);
+app.listen(port, () => console.log(`CTaDI API listening on http://localhost:${port}`));*/
+
+//Export Express app for vercel
+export default app;
+
+//Run normally during local developement
+if (process.env.NODE_ENV !== 'production'){
+  const port = Number(process.env.PORT || 4000);
+  app.listen(port, () => {
+    console.log(`CTaDI API listening on http://localhost:${port}`);
+});
+}
+
