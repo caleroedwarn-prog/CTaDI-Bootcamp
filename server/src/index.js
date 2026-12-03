@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { query, pool, REGISTRATION_FEE, CURRENCY, VALID_TRACKS } from './db.js';
 import { createProvider, PaymentError } from './payments.js';
 import { createClient } from '@supabase/supabase-js';
+import sharp from 'sharp';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret-change-me';
@@ -391,34 +392,86 @@ const upload = multer({
 // Matches ApiService.uploadFlyerPhoto() -> POST /api/flyers/upload
 app.post('/api/flyers/upload', auth, upload.single('photo'), async (req, res) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'A photo image is required' });
+    if (!req.file) {
+      return res.status(400).json({ error: 'A photo image is required' });
+    }
+
     const ctx = await loadContext(req.participantId);
+
     if (!ctx || ctx.registration_status !== 'COMPLETED') {
-      return res.status(403).json({ error: 'Flyer requires a completed registration' });
+      return res.status(403).json({
+        error: 'Flyer requires a completed registration'
+      });
     }
 
     let photoUrl;
+
     if (supabase) {
-      const ext = path.extname(req.file.originalname).toLowerCase() || '.jpg';
-      const objectPath = `${req.participantId}/${crypto.randomUUID()}${ext}`;
+      // 1. Compress and convert the image to WebP
+      let compressedImage;
+
+      try {
+        compressedImage = await sharp(req.file.buffer)
+          .rotate()
+          .resize(1200, 1200, {
+            fit: 'inside',
+            withoutEnlargement: true
+          })
+          .webp({ quality: 75, effort: 4 })
+          .toBuffer();
+      } catch {
+        return res.status(400).json({
+          error: 'Invalid or unsupported image'
+        });
+      }
+
+      // 2. Generate a unique storage path
+      const objectPath =
+        `${req.participantId}/${crypto.randomUUID()}.webp`;
+
+      // 3. Upload compressed image to Supabase
       const { error: upErr } = await supabase.storage
         .from(FLYER_BUCKET)
-        .upload(objectPath, req.file.buffer, { contentType: req.file.mimetype, upsert: true });
+        .upload(objectPath, compressedImage, {
+          contentType: 'image/webp',
+          upsert: false,
+          cacheControl: '3600'
+        });
+
       if (upErr) throw upErr;
-      photoUrl = supabase.storage.from(FLYER_BUCKET).getPublicUrl(objectPath).data.publicUrl;
+
+      // 4. Generate public image URL
+      photoUrl = supabase.storage
+        .from(FLYER_BUCKET)
+        .getPublicUrl(objectPath)
+        .data.publicUrl;
+
     } else {
+      // Local storage fallback
       photoUrl = `/uploads/${req.file.filename}`;
     }
 
-    await query('DELETE FROM participant_flyers WHERE participant_id = $1', [req.participantId]);
+    // 5. Save image URL in PostgreSQL
     await query(
-      'INSERT INTO participant_flyers (participant_id, photo_path) VALUES ($1, $2)',
-      [req.participantId, photoUrl],
+      'DELETE FROM participant_flyers WHERE participant_id = $1',
+      [req.participantId]
     );
-    res.status(201).json({ photoUrl });
+
+    await query(
+      `INSERT INTO participant_flyers
+       (participant_id, photo_path)
+       VALUES ($1, $2)`,
+      [req.participantId, photoUrl]
+    );
+
+    return res.status(201).json({ photoUrl });
+
   } catch (err) {
     console.error('flyer upload error', err);
-    res.status(500).json({ error: 'Failed to save photo' });
+
+    return res.status(500).json({
+      error: 'Failed to save photo'
+    });
   }
 });
 
