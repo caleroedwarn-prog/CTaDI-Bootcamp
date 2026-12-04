@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { ApiService, Participant, RegisterResponse, TOKEN_KEY } from './api.service';
 import { Step, Track, TrackOption } from '../models/participant.model';
 
-const FEE = 3000;
+const FEE = 3100;
 
 /**
  * Central signal-based store for the registration flow.
