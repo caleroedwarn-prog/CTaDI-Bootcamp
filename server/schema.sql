@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS payments (
   registration_id UUID NOT NULL REFERENCES registrations(id) ON DELETE CASCADE,
   provider       TEXT NOT NULL,
   reference      TEXT NOT NULL UNIQUE,
-  amount         INTEGER NOT NULL CHECK (amount = 3100),
+  amount         INTEGER NOT NULL CHECK (amount = 3000),
   currency       TEXT NOT NULL DEFAULT 'XAF', 
   phone_number   TEXT,
   status         TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUCCESS', 'FAILED')),
