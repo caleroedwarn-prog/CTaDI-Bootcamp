@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-export const REGISTRATION_FEE = 3100;
+export const REGISTRATION_FEE = 3000;
 export const CURRENCY = 'XAF';
 export const VALID_TRACKS = ['C/C++', 'Python', 'Python/C++'];
 
